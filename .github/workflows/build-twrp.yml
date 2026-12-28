@@ -1,0 +1,110 @@
+name: Build TWRP vendor_boot
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_ref:
+        description: twrp_device_infinix_X663 branch or tag
+        required: true
+        default: twrp-12.1
+      vendor_ref:
+        description: android_vendor_infinix_X663 branch or tag
+        required: true
+        default: lineage-19.1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Add swap and report capacity
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          df -h
+          free -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio curl flex g++-multilib gcc-multilib \
+            git git-lfs gnupg gperf lib32ncurses5-dev lib32z1-dev libelf-dev \
+            liblz4-tool libncurses5 libncurses5-dev libssl-dev libxml2 \
+            libxml2-utils lzop python-is-python3 python3 repo rsync schedtool \
+            squashfs-tools unzip zip zlib1g-dev
+
+      - name: Sync TWRP 12.1 minimal manifest
+        run: |
+          mkdir -p twrp
+          cd twrp
+          git config --global user.name "X663 Builder"
+          git config --global user.email "albinsraj2025@gmail.com"
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
+          repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
+
+      - name: Add X663 device and vendor trees
+        run: |
+          cd twrp
+          git clone --depth=1 --branch "${{ inputs.device_ref }}" \
+            https://github.com/Transsion-MT6768-Community-Development/twrp_device_infinix_X663.git \
+            device/infinix/X663
+          git clone --depth=1 --branch "${{ inputs.vendor_ref }}" \
+            https://github.com/Transsion-MT6768-Community-Development/android_vendor_infinix_X663.git \
+            vendor/infinix/X663
+
+      - name: Apply patches and build vendor_boot.img
+        run: |
+          cd twrp
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export USE_CCACHE=0
+          export ANDROID_BUILD_TOP="$PWD"
+          bash device/infinix/X663/patches/apply.sh
+          source build/envsetup.sh
+          lunch twrp_X663-eng
+          grep -q -- '--active_slot' bootable/recovery/twrpinstall/install.cpp
+          grep -q 'PrepareActiveSlotForUpdate' system/update_engine/aosp/dynamic_partition_control_android.cc
+          m -j"$(nproc)" vendorbootimage
+
+      - name: Audit and hash vendor_boot.img
+        run: |
+          cd twrp
+          IMG="out/target/product/X663/vendor_boot.img"
+          test -s "$IMG"
+          sha256sum "$IMG" | tee "$GITHUB_WORKSPACE/vendor_boot.sha256"
+          stat -c '%s bytes' "$IMG"
+          python3 - "$IMG" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          b = p.read_bytes()
+          assert b[:8] == b"VNDRBOOT", "missing VNDRBOOT magic"
+          print(f"magic=VNDRBOOT size={len(b)}")
+          PY
+
+      - name: Upload vendor_boot.img
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendor_boot-X663
+          path: |
+            twrp/out/target/product/X663/vendor_boot.img
+            vendor_boot.sha256

@@ -1,0 +1,57 @@
+name: Validate TWRP active-slot patches
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patches:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+        with:
+          path: build-repo
+
+      - name: Checkout X663 TWRP device tree
+        uses: actions/checkout@v4
+        with:
+          repository: Transsion-MT6768-Community-Development/twrp_device_infinix_X663
+          ref: twrp-12.1
+          path: device-tree
+
+      - name: Fetch exact TWRP 12.1 upstream bases
+        run: |
+          fetch_tar() {
+            url="$1"
+            dest="$2"
+            mkdir -p "$dest"
+            curl -fsSL "$url" | tar -xz --strip-components=1 -C "$dest"
+          }
+          fetch_tar \
+            https://github.com/TeamWin/android_bootable_recovery/archive/5c3d206a5eeb3d446bcda8248a405a4b278bab5c.tar.gz \
+            src/bootable/recovery
+          fetch_tar \
+            https://github.com/TeamWin/android_system_core/archive/ac4f36c7eb076ea2c582061a21dfc49eaa71e623.tar.gz \
+            src/system/core
+          fetch_tar \
+            https://github.com/TeamWin/android_system_update_engine/archive/f2b67e0969b5c527293e67b364aedce9347272be.tar.gz \
+            src/system/update_engine
+
+      - name: Apply patch series twice and check markers
+        run: |
+          bash -n device-tree/patches/apply.sh
+          ANDROID_BUILD_TOP="$PWD/src" bash device-tree/patches/apply.sh
+          ANDROID_BUILD_TOP="$PWD/src" bash device-tree/patches/apply.sh
+          grep -q -- '--active_slot' src/bootable/recovery/twrpinstall/install.cpp
+          grep -q -- '--active_slot' src/bootable/recovery/twrpinstall/installcommand.cpp
+          grep -q 'PrepareActiveSlotForUpdate' src/system/update_engine/aosp/dynamic_partition_control_android.cc
+          grep -q 'active_slot_overwrite' src/system/update_engine/aosp/update_attempter_android.cc
+          grep -q 'active_slot_overwrite' src/system/update_engine/download_action.cc
+          grep -q 'active_slot_overwrite' src/system/update_engine/payload_consumer/postinstall_runner_action.cc
+          echo "patch series applied and validated"

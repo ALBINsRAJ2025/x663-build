@@ -1,0 +1,63 @@
+name: Validate hook and ramdisk repack
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hook:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+
+      - name: Checkout X663 device tree
+        uses: actions/checkout@v4
+        with:
+          repository: Transsion-MT6768-Community-Development/android_device_infinix_X663
+          ref: lineage-19.1-fix-20261209
+          path: device-tree
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld python3
+
+      - name: Check shell syntax
+        run: |
+          bash -n device-tree/bootredirect/prepare-boot-redirector.sh
+          bash -n device-tree/bootredirect/twrp_redirect.sh
+
+      - name: Compile redirector and check invariants
+        run: |
+          mkdir -p out
+          bash device-tree/bootredirect/prepare-boot-redirector.sh "$PWD/out" /usr/bin
+          test -x out/init
+          test -x out/twrp_redirect.sh
+          readelf -h out/init
+          if readelf -l out/init | grep -q INTERP; then
+            echo "redirector must be static" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          b = Path("out/init").read_bytes()
+          assert b"/system/bin/init" not in b, "contiguous /system/bin/init literal found"
+          assert b"/data/magiskinit" in b, "/data/magiskinit path missing"
+          print(f"init bytes={len(b)} literal=/system/bin/init none magisk-path=present")
+          PY
+          sha256sum out/init out/twrp_redirect.sh
+
+      - name: Test ramdisk repack tool
+        run: python3 tests/test_repack.py
+
+      - name: Upload redirector
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootredirect-init
+          path: out/init
