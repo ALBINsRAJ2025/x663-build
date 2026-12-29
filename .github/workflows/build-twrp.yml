@@ -62,7 +62,7 @@ jobs:
           repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
           repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
 
-      - name: Add X663 device and vendor trees
+      - name: Add X663 device, vendor, and tool trees
         run: |
           cd twrp
           git clone --depth=1 --branch "${{ inputs.device_ref }}" \
@@ -71,6 +71,12 @@ jobs:
           git clone --depth=1 --branch "${{ inputs.vendor_ref }}" \
             https://github.com/Transsion-MT6768-Community-Development/android_vendor_infinix_X663.git \
             vendor/infinix/X663
+          git clone --depth=1 --branch lineage-19.1 \
+            https://github.com/LineageOS/android_external_vim.git \
+            external/vim
+          git clone --depth=1 --branch lineage-19.1 \
+            https://github.com/LineageOS/android_external_htop.git \
+            external/htop
 
       - name: Apply patches and build vendor_boot.img
         run: |
