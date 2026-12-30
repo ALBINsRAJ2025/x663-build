@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Transsion-MT6768-Community-Development/twrp_device_infinix_X663
-          ref: twrp-12.1
+          ref: crdroid-13
           path: device-tree
 
       - name: Fetch exact TWRP 12.1 upstream bases

@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Transsion-MT6768-Community-Development/android_device_infinix_X663
-          ref: lineage-19.1-fix-20261209
+          ref: crdroid-13
           path: device-tree
 
       - name: Install build tools

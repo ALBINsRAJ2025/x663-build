@@ -6,11 +6,11 @@ on:
       device_ref:
         description: twrp_device_infinix_X663 branch or tag
         required: true
-        default: twrp-12.1
+        default: crdroid-13
       vendor_ref:
         description: android_vendor_infinix_X663 branch or tag
         required: true
-        default: lineage-19.1
+        default: crdroid-13
 
 permissions:
   contents: read
