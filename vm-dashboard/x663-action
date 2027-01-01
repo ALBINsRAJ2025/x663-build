@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Run an X663 VM action and record it on the build dashboard.
+
+Usage:
+    x663-action --kind build --name "Full crDroid 13 build" -- bash -lc '...'
+
+The command output is teed to stdout and to a persistent log file. State is
+written atomically under ~/dashboard/state.json so the dashboard survives
+service restarts and VM reboots.
+"""
+
+import argparse
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run an action and log it to the X663 dashboard")
+    parser.add_argument("--kind", default="action", help="action kind label, e.g. build, sync, test")
+    parser.add_argument("--name", required=True, help="short human-readable action name")
+    parser.add_argument("--meta", action="append", default=[], help="optional key=value metadata")
+    parser.add_argument("cmd", nargs=argparse.REMAINDER, help="command to run (after --)")
+    args = parser.parse_args()
+    cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
+    if not cmd:
+        parser.error("no command given; use -- <command>")
+
+    meta = {}
+    for item in args.meta:
+        if "=" in item:
+            k, v = item.split("=", 1)
+            meta[k] = v
+
+    cmd_display = shlex.join(cmd)
+    os.makedirs(common.LOG_DIR, exist_ok=True)
+    boot = common.boot_id()
+    now = common.iso_now()
+    started_epoch = time.time()
+
+    with common.state_lock():
+        state = common.load_state_unlocked()
+        common.repair_stale_actions_unlocked(state)
+        for action in state["actions"]:
+            if action.get("status") == "running" and action.get("boot_id") == boot:
+                print(
+                    "x663-action: another action is already running: "
+                    f"{action.get('id')} {action.get('name')} (pid {action.get('pid')})",
+                    file=sys.stderr,
+                )
+                return 75
+        action_id = str(state.get("next_id", 1))
+        state["next_id"] = int(state.get("next_id", 1)) + 1
+        log_name = f"{action_id}.log"
+        log_path = os.path.join(common.LOG_DIR, log_name)
+        action = {
+            "id": action_id,
+            "kind": args.kind,
+            "name": args.name,
+            "command": cmd_display,
+            "log_file": log_name,
+            "status": "running",
+            "exit_code": None,
+            "started_at": now,
+            "ended_at": None,
+            "boot_id": boot,
+            "pid": os.getpid(),
+            "meta": meta,
+        }
+        state["actions"].insert(0, action)
+        common.save_state_unlocked(state)
+
+    class Terminated(Exception):
+        def __init__(self, signum):
+            super().__init__(f"terminated by signal {signum}")
+            self.signum = signum
+
+    def handle_term(signum, frame):
+        raise Terminated(signum)
+
+    # Detach from terminal hangup so an SSH disconnect does not stop the build.
+    try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, handle_term)
+        signal.signal(signal.SIGINT, handle_term)
+    except (AttributeError, ValueError):
+        pass
+
+    header = (
+        f"=== X663 action {action_id}: {args.name} ===\n"
+        f"kind: {args.kind}\n"
+        f"started_at: {now}\n"
+        f"command: {cmd_display}\n"
+        f"log: {log_path}\n"
+        "=== output ===\n"
+    )
+    write_stdout = True
+    try:
+        os.write(1, header.encode("utf-8", "replace"))
+    except OSError:
+        write_stdout = False
+
+    exit_code = 1
+    status = "failed"
+    child = None
+    try:
+        with open(log_path, "wb") as log:
+            log.write(header.encode("utf-8", "replace"))
+            log.flush()
+            child = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            # Record child pid too so we can stop it if the wrapper gets a signal.
+            with common.state_lock():
+                s = common.load_state_unlocked()
+                for a in s["actions"]:
+                    if a.get("id") == action_id:
+                        a["child_pid"] = child.pid
+                        break
+                common.save_state_unlocked(s)
+
+            assert child.stdout is not None
+            while True:
+                chunk = os.read(child.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                log.write(chunk)
+                log.flush()
+                if write_stdout:
+                    try:
+                        os.write(1, chunk)
+                    except OSError:
+                        write_stdout = False
+            exit_code = child.wait()
+            if write_stdout:
+                try:
+                    os.write(1, b"\n")
+                except OSError:
+                    pass
+        status = "success" if exit_code == 0 else "failed"
+    except (KeyboardInterrupt, Terminated) as exc:
+        signum = getattr(exc, "signum", signal.SIGINT)
+        exit_code = 128 + int(signum) if isinstance(signum, int) else 130
+        status = "interrupted"
+        if child is not None and child.poll() is None:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except OSError:
+                try:
+                    child.terminate()
+                except OSError:
+                    pass
+            try:
+                child.wait(timeout=10)
+            except Exception:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except OSError:
+                    try:
+                        child.kill()
+                    except OSError:
+                        pass
+                try:
+                    child.wait(timeout=5)
+                except Exception:
+                    pass
+        try:
+            with open(log_path, "ab") as log:
+                log.write(f"\n=== action interrupted (signal {signum}) ===\n".encode("utf-8", "replace"))
+        except OSError:
+            pass
+    except Exception as exc:
+        status = "failed"
+        exit_code = 1
+        try:
+            with open(log_path, "ab") as log:
+                log.write(f"\n=== wrapper error: {exc} ===\n".encode("utf-8", "replace"))
+        except OSError:
+            pass
+    finally:
+        ended = common.iso_now()
+        with common.state_lock():
+            s = common.load_state_unlocked()
+            for a in s["actions"]:
+                if a.get("id") == action_id:
+                    a["status"] = status
+                    a["exit_code"] = exit_code
+                    a["ended_at"] = ended
+                    a["duration_sec"] = round(time.time() - started_epoch, 2)
+                    break
+            common.save_state_unlocked(s)
+    return 0 if exit_code == 0 else (exit_code if 1 <= exit_code <= 125 else 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.ui_token
+state.json
+state.lock
+logs/

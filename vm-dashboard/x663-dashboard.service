@@ -1,0 +1,18 @@
+[Unit]
+Description=X663 Build Dashboard
+After=network-online.target network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/dashboard
+Environment=HOME=/home/ubuntu
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/ubuntu/dashboard/server.py --host 0.0.0.0 --port 1433
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

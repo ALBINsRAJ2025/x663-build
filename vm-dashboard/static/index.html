@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05070f">
+<title>X663 Control Deck</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1224'/%3E%3Cpath d='M36 8 16 36h13l-3 20 22-29H35z' fill='%2338e8ff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M13.5 2 4.5 14.5H11L9.5 22 20 8.5h-6.5z" fill="currentColor"/></svg>
+    </div>
+    <div>
+      <div class="brand-title">X663 <span>Control Deck</span></div>
+      <div class="brand-sub mono" id="subtitle">connecting to build host…</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span class="live-pill idle" id="liveBadge"><span class="live-dot"></span><span id="liveText">CONNECTING</span></span>
+    <button class="btn ghost" id="refreshBtn" type="button">↻ Refresh</button>
+    <a class="pill link mono" id="publicLink" href="/" target="_blank" rel="noopener">http://65.2.59.160:1433/</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card hero" id="currentCard">
+    <div class="hero-head">
+      <div class="hero-main">
+        <div class="eyebrow">Mission control</div>
+        <div class="hero-title-row">
+          <h2 id="currentTitle">No action yet</h2>
+          <span class="badge idle" id="currentStatusBadge">idle</span>
+          <span class="pill" id="currentKind">—</span>
+        </div>
+        <div class="cmd-line mono" id="currentCmd">Run a preset action or x663-action on the VM.</div>
+      </div>
+      <div class="hero-actions">
+        <div class="preset-group" id="presetButtons"></div>
+        <button class="btn danger" id="stopBtn" type="button" hidden>■ Stop action</button>
+      </div>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-meta">
+        <span id="progressText">Idle</span>
+        <span id="progressPct" class="mono"></span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+    <div class="hero-meta-row">
+      <span class="meta-chip mono" id="currentElapsed">elapsed —</span>
+      <span class="meta-chip mono" id="currentLogSize">log —</span>
+      <span class="last-line mono" id="currentLastLine"></span>
+    </div>
+    <div class="terminal">
+      <div class="terminal-bar">
+        <div class="term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="term-title mono" id="tailTitle">live output</div>
+        <div class="term-tools">
+          <button class="chip-btn active" id="liveFollowBtn" type="button">● Following</button>
+          <button class="chip-btn accent" id="liveJumpBtn" type="button" hidden>↓ Jump to latest</button>
+          <button class="chip-btn" id="liveOpenLogBtn" type="button">Open full log</button>
+          <button class="chip-btn" id="liveDownloadBtn" type="button">Download</button>
+        </div>
+      </div>
+      <pre class="terminal-body" id="liveTail" tabindex="0"></pre>
+    </div>
+  </section>
+
+  <section class="grid-3">
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">CPU</span>
+        <span class="stat-sub mono" id="loadAvg">load —</span>
+      </div>
+      <div class="stat-big" id="cpuPct">–</div>
+      <div class="progress-track slim"><div class="progress-fill cyan" id="cpuBar"></div></div>
+      <div class="spark-box" id="sparkCpu"></div>
+      <div class="cores" id="cores"></div>
+      <div class="stat-foot mono" id="cpuModel"></div>
+    </div>
+
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">Memory</span>
+        <span class="stat-sub mono" id="memUsed"></span>
+      </div>
+      <div class="stat-big" id="memPct">–</div>
+      <div class="progress-track slim"><div class="progress-fill green" id="memBar"></div></div>
+      <div class="spark-box" id="sparkMem"></div>
+      <div class="kv" id="memKv"></div>
+    </div>
+
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">Network</span>
+        <span class="stat-sub mono" id="netIface"></span>
+      </div>
+      <div class="net-rates">
+        <div>
+          <div class="stat-big small-big good" id="netRx">–</div>
+          <div class="mini-label">↓ download</div>
+        </div>
+        <div>
+          <div class="stat-big small-big violet" id="netTx">–</div>
+          <div class="mini-label">↑ upload</div>
+        </div>
+      </div>
+      <div class="spark-box" id="sparkNet"></div>
+      <div class="kv" id="netKv"></div>
+    </div>
+
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">Disk</span>
+        <span class="stat-sub mono" id="diskIo"></span>
+      </div>
+      <div id="diskWrap"></div>
+    </div>
+
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">ccache</span>
+        <span class="stat-sub mono" id="ccSize"></span>
+      </div>
+      <div class="stat-big" id="ccRate">–</div>
+      <div class="progress-track slim"><div class="progress-fill amber" id="ccBar"></div></div>
+      <div class="kv" id="ccKv"></div>
+    </div>
+
+    <div class="card stat-card">
+      <div class="stat-head">
+        <span class="stat-label">System</span>
+        <span class="stat-sub mono" id="hostHost"></span>
+      </div>
+      <div class="sys-grid" id="sysGrid"></div>
+      <div class="kv" id="hostKv"></div>
+    </div>
+  </section>
+
+  <section class="split-grid">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="eyebrow">Live processes</div>
+          <h3>Top CPU consumers</h3>
+        </div>
+        <span class="stat-sub mono" id="procMeta"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table proc-table">
+          <thead><tr><th>PID</th><th>User</th><th>CPU%</th><th>MEM%</th><th>RSS</th><th>Stat</th><th>Time</th><th>Command</th></tr></thead>
+          <tbody id="procBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="eyebrow">Source control</div>
+          <h3>Build trees</h3>
+        </div>
+      </div>
+      <div id="gitWrap"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="eyebrow">History</div>
+        <h3>Actions</h3>
+      </div>
+      <div class="filters">
+        <input class="input" id="actionSearch" placeholder="Search actions…" autocomplete="off">
+        <select class="input" id="actionFilter">
+          <option value="all">All statuses</option>
+          <option value="running">Running</option>
+          <option value="success">Success</option>
+          <option value="failed">Failed</option>
+          <option value="interrupted">Interrupted</option>
+        </select>
+        <span class="stat-sub mono" id="actionsCount"></span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table actions-table">
+        <thead><tr><th>#</th><th>Status</th><th>Kind</th><th>Action</th><th>Started (UTC)</th><th>Duration</th><th></th></tr></thead>
+        <tbody id="actionsBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="eyebrow">Outputs</div>
+        <h3>Build artifacts</h3>
+      </div>
+      <span class="stat-sub mono" id="artifactsMeta"></span>
+    </div>
+    <div id="artifactsWrap"></div>
+  </section>
+</main>
+
+<div class="modal" id="logModal" aria-hidden="true">
+  <div class="modal-box glass">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">Terminal</div>
+        <h2 id="logTitle">Log</h2>
+        <div class="stat-sub mono" id="logMeta"></div>
+      </div>
+      <div class="term-tools">
+        <button class="chip-btn active" id="logFollowBtn" type="button">● Following</button>
+        <button class="chip-btn accent" id="logJumpBtn" type="button" hidden>↓ Jump to latest</button>
+        <a class="chip-btn" id="logDownload" href="#">Download</a>
+        <button class="chip-btn" id="logCloseBtn" type="button">Close ✕</button>
+      </div>
+    </div>
+    <pre class="terminal-body modal-terminal" id="logContent" tabindex="0">Loading…</pre>
+  </div>
+</div>
+
+<div class="modal" id="confirmModal" aria-hidden="true">
+  <div class="modal-box confirm-box glass">
+    <div class="eyebrow" id="confirmEyebrow">Confirm action</div>
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p id="confirmText" class="muted"></p>
+    <div class="confirm-actions">
+      <button class="btn ghost" id="confirmCancel" type="button">Cancel</button>
+      <button class="btn primary" id="confirmOk" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+<script>window.__X663_TOKEN__ = "__UI_TOKEN__";</script>
+<script src="/static/app.js" defer></script>
+</body>
+</html>
